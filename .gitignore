@@ -1,0 +1,14 @@
+.gitignore
+node_modules/
+dist/
+out/
+out-test/
+target/
+*.class
+*.log
+.env
+.env.local
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

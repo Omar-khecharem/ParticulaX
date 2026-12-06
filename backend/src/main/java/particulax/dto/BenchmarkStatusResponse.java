@@ -11,6 +11,7 @@ public record BenchmarkStatusResponse(
         SimulationConfigDto config,
         List<Integer> threads,
         List<String> modes,
+        int repetitions,
         JobProgress progress,
         String createdAt,
         String startedAt,
@@ -36,6 +37,7 @@ public record BenchmarkStatusResponse(
                 .put("config", config.toJsonObject())
                 .put("threads", threadsJson)
                 .put("modes", modesJson)
+                .put("repetitions", repetitions)
                 .put("progress", progressJson);
         putNullable(json, "createdAt", createdAt);
         putNullable(json, "startedAt", startedAt);

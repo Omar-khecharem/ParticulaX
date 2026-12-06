@@ -13,6 +13,7 @@ public final class SequentialSimulation extends SimulationEngine {
             simulation.computeAccelerations(0, particleCount);
             simulation.updatePositions(0, particleCount);
             reportStepCompleted(step + 1);
+            reportSnapshot(step + 1);
         }
     }
 }

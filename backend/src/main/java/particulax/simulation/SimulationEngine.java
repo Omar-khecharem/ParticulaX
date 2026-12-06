@@ -7,6 +7,11 @@ import java.util.function.IntConsumer;
 
 public abstract class SimulationEngine {
 
+    @FunctionalInterface
+    public interface SnapshotListener {
+        void onSnapshot(int completedSteps, double[] x, double[] y, double[] vx, double[] vy);
+    }
+
     protected final String strategy;
     protected final SimulationConfig config;
     protected final int threads;
@@ -14,6 +19,7 @@ public abstract class SimulationEngine {
 
     private volatile IntConsumer progressListener = completedSteps -> {
     };
+    private volatile SnapshotListener snapshotListener;
     private boolean executed;
 
     protected SimulationEngine(String strategy, SimulationConfig config, int threads) {
@@ -45,9 +51,28 @@ public abstract class SimulationEngine {
         } : listener;
     }
 
+    public final void setSnapshotListener(SnapshotListener listener) {
+        snapshotListener = listener;
+    }
+
     protected final void reportStepCompleted(int completedSteps) {
         int bounded = Math.max(0, Math.min(completedSteps, config.steps()));
         progressListener.accept(bounded);
+    }
+
+    protected final void reportSnapshot(int completedSteps) {
+        SnapshotListener listener = snapshotListener;
+        if (listener == null) {
+            return;
+        }
+        int bounded = Math.max(0, Math.min(completedSteps, config.steps()));
+        listener.onSnapshot(
+                bounded,
+                simulation.x.clone(),
+                simulation.y.clone(),
+                simulation.vx.clone(),
+                simulation.vy.clone()
+        );
     }
 
     public final String strategy() {

@@ -36,9 +36,16 @@ public final class PersistentParallelSimulation extends SimulationEngine {
         Thread[] workers = new Thread[threads];
         AtomicReference<Throwable> failure = new AtomicReference<>();
         AtomicInteger completedStepUnits = new AtomicInteger();
+        Object progressLock = new Object();
         Runnable onStepCompleted = () -> {
-            int units = completedStepUnits.incrementAndGet();
-            reportStepCompleted(units / threads);
+            synchronized (progressLock) {
+                int units = completedStepUnits.incrementAndGet();
+                int completedSteps = units / threads;
+                reportStepCompleted(completedSteps);
+                if (units % threads == 0) {
+                    reportSnapshot(completedSteps);
+                }
+            }
         };
         for (int partition = 0; partition < threads; partition++) {
             Worker worker = new Worker(

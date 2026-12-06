@@ -11,11 +11,13 @@ import java.util.Map;
 public record BenchmarkRequest(
         List<Integer> threads,
         List<SimulationMode> modes,
+        int repetitions,
         SimulationConfigDto config
 ) {
 
     private static final List<Integer> DEFAULT_THREADS = List.of(1, 2, 4);
     private static final List<SimulationMode> DEFAULT_MODES = List.of(SimulationMode.values());
+    private static final int DEFAULT_REPETITIONS = 1;
 
     public static BenchmarkRequest fromJson(Map<String, Object> root) {
         List<Integer> threads = Json.optionalIntList(root, "threads", DEFAULT_THREADS);
@@ -33,7 +35,8 @@ public record BenchmarkRequest(
             }
         }
         SimulationConfigDto config = SimulationConfigDto.fromJson(root);
-        return new BenchmarkRequest(threads, modes, config);
+        int repetitions = Json.optionalInt(root, "repetitions", DEFAULT_REPETITIONS);
+        return new BenchmarkRequest(threads, modes, repetitions, config);
     }
 
     public SimulationConfig toConfig() {

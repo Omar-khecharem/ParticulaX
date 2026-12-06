@@ -27,6 +27,7 @@ public final class SimpleParallelSimulation extends SimulationEngine {
             joinAll(workers);
             simulation.updatePositions(0, particleCount);
             reportStepCompleted(step + 1);
+            reportSnapshot(step + 1);
         }
     }
 }

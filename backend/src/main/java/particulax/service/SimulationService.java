@@ -2,6 +2,7 @@ package particulax.service;
 
 import particulax.dto.SimulationRequest;
 import particulax.dto.SimulationResultsResponse;
+import particulax.dto.SimulationSnapshotResponse;
 import particulax.dto.SimulationStatusResponse;
 import particulax.simulation.SimulationConfig;
 import particulax.simulation.SimulationEngine;
@@ -53,6 +54,11 @@ public final class SimulationService {
         return Optional.of(job.resultsResponse());
     }
 
+    public Optional<SimulationSnapshotResponse> snapshot(String id) {
+        SimulationJob job = jobs.get(id);
+        return job == null ? Optional.empty() : job.snapshotResponse();
+    }
+
     public Optional<JobStatus> state(String id) {
         SimulationJob job = jobs.get(id);
         return job == null ? Optional.empty() : Optional.of(job.status());
@@ -63,6 +69,7 @@ public final class SimulationService {
         try {
             SimulationEngine engine = job.mode().create(job.config(), job.threads());
             engine.setProgressListener(job::setCompletedSteps);
+            engine.setSnapshotListener(job::setSnapshot);
             SimulationResult result = engine.run();
             validationService.registerSimulation(job.id(), result);
             job.complete(result);

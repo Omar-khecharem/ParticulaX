@@ -158,6 +158,20 @@ public final class HttpApiTest {
         check(Boolean.TRUE.equals(validationBody.get("allPassed")), "simulation validation must pass");
         check(!Json.asArray(validationBody.get("checks"), "checks").isEmpty(),
                 "simulation validation must contain checks");
+
+        HttpResponse<String> snapshot = get(client, base + "/api/simulation/" + id + "/snapshot");
+        check(snapshot.statusCode() == 200, "simulation snapshot must return 200");
+        Map<String, Object> snapshotBody = Json.parseObject(snapshot.body());
+        check("completed".equals(snapshotBody.get("status")), "snapshot status must be completed");
+        check(Json.optionalInt(snapshotBody, "step", -1) == 8, "snapshot step must reach every step");
+        check(Json.optionalInt(snapshotBody, "totalSteps", -1) == 8, "snapshot total steps must match");
+        List<Object> snapshotParticles = Json.asArray(snapshotBody.get("particles"), "particles");
+        check(snapshotParticles.size() == 256, "snapshot must contain every particle");
+        Map<String, Object> firstSnapshotParticle = Json.asObject(snapshotParticles.get(0), "particle");
+        check(Double.isFinite(Json.optionalDouble(firstSnapshotParticle, "x", Double.NaN)),
+                "snapshot x must be finite");
+        check(Double.isFinite(Json.optionalDouble(firstSnapshotParticle, "vx", Double.NaN)),
+                "snapshot vx must be finite");
         System.out.printf("  simulation: id=%s meetings=%d%n", id, meetings);
     }
 
@@ -206,7 +220,8 @@ public final class HttpApiTest {
                 + "\"steps\":5,"
                 + "\"seed\":42,"
                 + "\"threads\":[1,2],"
-                + "\"modes\":[\"sequential\",\"simple-parallel\",\"persistent-monitor\",\"persistent-lock\"]"
+                + "\"modes\":[\"sequential\",\"simple-parallel\",\"persistent-monitor\",\"persistent-lock\"],"
+                + "\"repetitions\":3"
                 + "}";
         HttpResponse<String> started = post(client, base + "/api/benchmark/run", request, "application/json");
         check(started.statusCode() == 202, "benchmark start must return 202");
@@ -217,14 +232,17 @@ public final class HttpApiTest {
 
         Map<String, Object> status = awaitStatus(client, base + "/api/benchmark/" + id, Duration.ofSeconds(30));
         check("completed".equals(status.get("status")), "benchmark must complete");
+        check(Json.optionalInt(status, "repetitions", -1) == 3, "benchmark repetitions must be exposed");
         Map<String, Object> progress = Json.asObject(status.get("progress"), "progress");
-        check(Json.optionalInt(progress, "total", -1) == 7, "benchmark total runs must be computed");
-        check(Json.optionalInt(progress, "completed", -1) == 7, "benchmark must complete every run");
+        check(Json.optionalInt(progress, "total", -1) == 21, "benchmark total executions must be computed");
+        check(Json.optionalInt(progress, "completed", -1) == 21, "benchmark must complete every execution");
         check(Json.optionalDouble(progress, "percent", -1) == 100.0, "benchmark progress must be 100");
 
         HttpResponse<String> results = get(client, base + "/api/benchmark/" + id + "/results");
         check(results.statusCode() == 200, "benchmark results must return 200");
         Map<String, Object> resultsBody = Json.parseObject(results.body());
+        check(Json.optionalInt(resultsBody, "repetitions", -1) == 3,
+                "benchmark results must expose repetitions");
         List<Object> runs = Json.asArray(resultsBody.get("runs"), "runs");
         check(runs.size() == 7, "benchmark must return every run");
         Map<String, Object> reference = Json.asObject(runs.get(0), "reference");
@@ -242,6 +260,11 @@ public final class HttpApiTest {
             check(Json.optionalDouble(run, "elapsedMillis", -1) >= 0, "run time must be non-negative");
             check(Json.optionalDouble(run, "speedup", -1) > 0, "speedup must be positive");
             check(Json.optionalDouble(run, "efficiency", -1) > 0, "efficiency must be positive");
+            check(Json.optionalInt(run, "repetitions", -1) == 3, "run repetitions must be exposed");
+            List<Object> samples = Json.asArray(run.get("sampleElapsedNanos"), "sampleElapsedNanos");
+            check(samples.size() == 3, "each configuration must keep three measured samples");
+            check(samples.stream().allMatch(sample -> sample instanceof Number number && number.longValue() >= 0),
+                    "sample times must be measured and non-negative");
             if ("persistent-lock".equals(run.get("strategy"))) {
                 sawPersistentLock = true;
             }
@@ -264,6 +287,8 @@ public final class HttpApiTest {
     private static void testUnknownJobs(HttpClient client, String base) throws Exception {
         check(get(client, base + "/api/simulation/missing/results").statusCode() == 404,
                 "unknown simulation results must return 404");
+        check(get(client, base + "/api/simulation/missing/snapshot").statusCode() == 404,
+                "unknown simulation snapshot must return 404");
         check(get(client, base + "/api/benchmark/missing/results").statusCode() == 404,
                 "unknown benchmark results must return 404");
         check(get(client, base + "/api/validation/missing").statusCode() == 404,

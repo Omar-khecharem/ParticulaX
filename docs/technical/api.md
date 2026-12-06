@@ -54,6 +54,7 @@ Codes utilisés :
 | `payload_too_large` | 413 | Corps supérieur à 1 Mio |
 | `unsupported_media_type` | 415 | `Content-Type` différent de JSON |
 | `results_unavailable` | 500 | Résultat interne manquant |
+| `snapshot_unavailable` | 500 | Snapshot interne manquant pour un job terminé |
 | `validation_missing` | 500 | Rapport de validation interne manquant |
 | `service_unavailable` | 503 | Exécuteur de jobs en cours d'arrêt |
 | `internal_error` | 500 | Erreur serveur inattendue |
@@ -252,6 +253,57 @@ Réponses alternatives :
 - `202` : job encore `queued` ou `running`, corps = statut courant.
 - `409` : job `failed` ou `cancelled`.
 - `404` : identifiant inconnu.
+
+### `GET /api/simulation/{id}/snapshot`
+
+Retourne la dernière frame de particules réellement produite par le moteur. Le snapshot
+est conservé en mémoire et remplacé après chaque pas terminé ; l'API ne conserve pas
+l'historique complet des frames. Pour tracer des trajectoires, le client doit accumuler
+les snapshots qu'il reçoit.
+
+Réponse `200` :
+
+```json
+{
+  "id": "<uuid>",
+  "status": "running",
+  "mode": "persistent-lock",
+  "threads": 4,
+  "step": 37,
+  "totalSteps": 100,
+  "particleCount": 2000,
+  "particles": [
+    {
+      "index": 0,
+      "x": 12.34,
+      "y": 56.78,
+      "vx": -0.12,
+      "vy": 0.34
+    }
+  ]
+}
+```
+
+Champs :
+
+| Champ | Signification |
+| --- | --- |
+| `step` | Nombre de pas terminés au moment du snapshot |
+| `totalSteps` | Nombre total de pas demandés |
+| `particleCount` | Nombre de particules dans la frame |
+| `particles` | Positions et vitesses réelles de la frame |
+
+Réponses alternatives :
+
+- `202` : job `queued` ou `running` mais aucune frame disponible ; corps = statut
+  courant, avec `Retry-After: 1`.
+- `409` : job `failed` ou `cancelled`.
+- `404` : identifiant inconnu.
+- `500` avec `snapshot_unavailable` : job `completed` sans frame interne.
+
+Recommandation client : interroger cette route toutes les `200` à `250 ms`, ignorer un
+`202`, et conserver au maximum quelques dizaines de frames pour borner la mémoire. Ne pas
+interpoler ces positions comme une physique calculée côté client.
 
 ## Benchmarks
 

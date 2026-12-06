@@ -11,6 +11,7 @@ public record BenchmarkResultsResponse(
         SimulationConfigDto config,
         List<Integer> threads,
         List<String> modes,
+        int repetitions,
         List<BenchmarkRunResult> runs,
         ValidationResponse validation
 ) {
@@ -35,6 +36,7 @@ public record BenchmarkResultsResponse(
                 .put("config", config.toJsonObject())
                 .put("threads", threadsJson)
                 .put("modes", modesJson)
+                .put("repetitions", repetitions)
                 .put("runs", runsJson)
                 .put("validation", validation.toJsonObject());
         return json.toJson();

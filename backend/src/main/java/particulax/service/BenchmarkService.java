@@ -1,12 +1,12 @@
 package particulax.service;
 
+import particulax.benchmark.BenchmarkRunner;
 import particulax.dto.BenchmarkRequest;
 import particulax.dto.BenchmarkResultsResponse;
 import particulax.dto.BenchmarkRunResult;
 import particulax.dto.BenchmarkStatusResponse;
 import particulax.dto.ValidationResponse;
 import particulax.simulation.SimulationConfig;
-import particulax.simulation.SimulationEngine;
 import particulax.simulation.SimulationMode;
 import particulax.simulation.SimulationResult;
 
@@ -33,10 +33,19 @@ public final class BenchmarkService {
         SimulationConfig config = request.toConfig();
         List<Integer> threads = normalizeThreads(request.threads(), config);
         List<SimulationMode> modes = normalizeModes(request.modes());
-        List<RunSpec> specs = buildRunSpecs(threads, modes);
+        int repetitions = normalizeRepetitions(request.repetitions());
+        List<BenchmarkRunner.RunSpec> specs = BenchmarkRunner.specifications(threads, modes);
 
         String id = UUID.randomUUID().toString();
-        BenchmarkJob job = new BenchmarkJob(id, config, threads, modes, specs.size());
+        BenchmarkJob job = new BenchmarkJob(
+                id,
+                config,
+                threads,
+                modes,
+                specs.size(),
+                repetitions,
+                specs.size() * repetitions
+        );
         jobs.put(id, job);
         try {
             jobExecutor.submit(() -> run(job, specs));
@@ -65,43 +74,46 @@ public final class BenchmarkService {
         return job == null ? Optional.empty() : Optional.of(job.status());
     }
 
-    private void run(BenchmarkJob job, List<RunSpec> specs) {
+    private void run(BenchmarkJob job, List<BenchmarkRunner.RunSpec> specs) {
         job.markRunning();
         try {
-            List<SimulationResult> rawResults = new ArrayList<>(specs.size());
-            List<BenchmarkRunResult> runResults = new ArrayList<>(specs.size());
-            SimulationResult reference = null;
+            BenchmarkRunner runner = new BenchmarkRunner(
+                    job.config(),
+                    job.repetitions(),
+                    completed -> job.incrementCompletedRuns()
+            );
+            BenchmarkRunner.Outcome outcome = runner.run(specs);
+            SimulationResult reference = outcome.reference();
 
-            for (RunSpec spec : specs) {
-                SimulationEngine engine = spec.mode().create(job.config(), spec.threads());
-                SimulationResult result = engine.run();
-                if (reference == null) {
-                    reference = result;
-                }
-                double ecartMax = result.ecartMax(reference);
+            List<BenchmarkRunResult> runResults = new ArrayList<>(outcome.measurements().size());
+            for (BenchmarkRunner.Measurement measurement : outcome.measurements()) {
+                SimulationResult best = measurement.best();
                 double speedup = reference.elapsedNanos()
-                        / (double) Math.max(1L, result.elapsedNanos());
-                double efficiency = speedup / result.threads();
+                        / (double) Math.max(1L, best.elapsedNanos());
+                double efficiency = speedup / best.threads();
+                List<Long> samples = measurement.samples().stream()
+                        .map(SimulationResult::elapsedNanos)
+                        .toList();
                 runResults.add(new BenchmarkRunResult(
-                        spec.mode().apiName(),
-                        result.strategy(),
-                        result.threads(),
-                        result.elapsedNanos(),
-                        result.elapsedMillis(),
-                        result.meetingCount(),
-                        ecartMax,
+                        measurement.spec().mode().apiName(),
+                        best.strategy(),
+                        best.threads(),
+                        best.elapsedNanos(),
+                        best.elapsedMillis(),
+                        best.meetingCount(),
+                        measurement.ecartMax(),
                         speedup,
                         efficiency,
-                        spec.reference()
+                        measurement.spec().reference(),
+                        samples.size(),
+                        samples
                 ));
-                rawResults.add(result);
-                job.incrementCompletedRuns();
             }
 
             ValidationResponse validation = validationService.registerBenchmark(
                     job.id(),
                     job.config(),
-                    rawResults,
+                    outcome.allSamples(),
                     reference
             );
             job.complete(runResults, validation);
@@ -138,20 +150,10 @@ public final class BenchmarkService {
         return List.copyOf(new LinkedHashSet<>(candidates));
     }
 
-    private static List<RunSpec> buildRunSpecs(List<Integer> threads, List<SimulationMode> modes) {
-        List<RunSpec> specs = new ArrayList<>();
-        specs.add(new RunSpec(SimulationMode.SEQUENTIAL, 1, true));
-        for (SimulationMode mode : modes) {
-            if (mode == SimulationMode.SEQUENTIAL) {
-                continue;
-            }
-            for (int thread : threads) {
-                specs.add(new RunSpec(mode, thread, false));
-            }
+    private static int normalizeRepetitions(int repetitions) {
+        if (repetitions < 1 || repetitions > 20) {
+            throw new IllegalArgumentException("Field 'repetitions' must be between 1 and 20");
         }
-        return List.copyOf(specs);
-    }
-
-    private record RunSpec(SimulationMode mode, int threads, boolean reference) {
+        return repetitions;
     }
 }

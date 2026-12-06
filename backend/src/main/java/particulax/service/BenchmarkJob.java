@@ -20,7 +20,9 @@ final class BenchmarkJob {
     private final SimulationConfig config;
     private final List<Integer> threads;
     private final List<SimulationMode> modes;
-    private final int totalRuns;
+    private final int repetitions;
+    private final int totalConfigurations;
+    private final int totalExecutions;
     private final Instant createdAt;
     private final AtomicInteger completedRuns = new AtomicInteger();
 
@@ -36,13 +38,17 @@ final class BenchmarkJob {
             SimulationConfig config,
             List<Integer> threads,
             List<SimulationMode> modes,
-            int totalRuns
+            int totalConfigurations,
+            int repetitions,
+            int totalExecutions
     ) {
         this.id = id;
         this.config = config;
         this.threads = List.copyOf(threads);
         this.modes = List.copyOf(modes);
-        this.totalRuns = totalRuns;
+        this.totalConfigurations = totalConfigurations;
+        this.repetitions = repetitions;
+        this.totalExecutions = totalExecutions;
         this.createdAt = Instant.now();
     }
 
@@ -59,7 +65,11 @@ final class BenchmarkJob {
     }
 
     int totalRuns() {
-        return totalRuns;
+        return totalConfigurations;
+    }
+
+    int repetitions() {
+        return repetitions;
     }
 
     void markRunning() {
@@ -72,7 +82,7 @@ final class BenchmarkJob {
     }
 
     void complete(List<BenchmarkRunResult> runs, ValidationResponse validation) {
-        this.completedRuns.set(totalRuns);
+        this.completedRuns.set(totalExecutions);
         this.runs = List.copyOf(runs);
         this.validation = validation;
         this.status = JobStatus.COMPLETED;
@@ -100,7 +110,8 @@ final class BenchmarkJob {
                 SimulationConfigDto.from(config),
                 threads,
                 modeNames(),
-                JobProgress.of(completedRuns.get(), totalRuns, "runs"),
+                repetitions,
+                JobProgress.of(completedRuns.get(), totalExecutions, "runs"),
                 createdAt.toString(),
                 timestamp(startedAt),
                 timestamp(finishedAt),
@@ -119,6 +130,7 @@ final class BenchmarkJob {
                 SimulationConfigDto.from(config),
                 threads,
                 modeNames(),
+                repetitions,
                 runs,
                 currentValidation
         );

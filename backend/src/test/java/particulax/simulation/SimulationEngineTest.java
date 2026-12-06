@@ -38,6 +38,7 @@ public final class SimulationEngineTest {
         testSimpleParallel(small, smallReference);
         testPersistentParallel(small, smallReference);
         testProgressReporting();
+        testSnapshotReporting();
 
         testDefaultConfiguration();
 
@@ -309,6 +310,80 @@ public final class SimulationEngineTest {
                 check(value >= 0 && value <= config.steps(), "persistent progress must stay in range");
                 previous = value;
             }
+        }
+    }
+
+    private static void testSnapshotReporting() throws InterruptedException {
+        SimulationConfig config = new SimulationConfig(24, 5, 11L, 0.01, 0.01, 0.5);
+        SimulationResult reference = new SequentialSimulation(config).run();
+        List<Integer> expectedSteps = List.of(1, 2, 3, 4, 5);
+
+        List<Integer> sequentialSteps = new ArrayList<>();
+        List<double[]> sequentialFrame = new ArrayList<>();
+        SequentialSimulation sequential = new SequentialSimulation(config);
+        sequential.setSnapshotListener((step, x, y, vx, vy) -> {
+            sequentialSteps.add(step);
+            if (step == config.steps()) {
+                storeFrame(sequentialFrame, x, y, vx, vy);
+            }
+        });
+        sequential.run();
+        check(sequentialSteps.equals(expectedSteps), "sequential snapshots must report every step");
+        checkSnapshotMatches(sequentialFrame, reference);
+
+        List<Integer> simpleSteps = new ArrayList<>();
+        List<double[]> simpleFrame = new ArrayList<>();
+        SimpleParallelSimulation simple = new SimpleParallelSimulation(config, 3);
+        simple.setSnapshotListener((step, x, y, vx, vy) -> {
+            simpleSteps.add(step);
+            if (step == config.steps()) {
+                storeFrame(simpleFrame, x, y, vx, vy);
+            }
+        });
+        SimulationResult simpleResult = simple.run();
+        check(simpleSteps.equals(expectedSteps), "simple parallel snapshots must report every step");
+        checkSnapshotMatches(simpleFrame, simpleResult);
+        check(simpleResult.ecartMax(reference) == 0.0, "simple parallel snapshot run must match reference");
+
+        for (BarrierType type : BarrierType.values()) {
+            List<Integer> persistentSteps = new ArrayList<>();
+            List<double[]> persistentFrame = new ArrayList<>();
+            PersistentParallelSimulation persistent = new PersistentParallelSimulation(config, 4, type);
+            persistent.setSnapshotListener((step, x, y, vx, vy) -> {
+                persistentSteps.add(step);
+                if (step == config.steps()) {
+                    storeFrame(persistentFrame, x, y, vx, vy);
+                }
+            });
+            SimulationResult persistentResult = persistent.run();
+            check(persistentSteps.equals(expectedSteps),
+                    "persistent " + type + " snapshots must report every step");
+            checkSnapshotMatches(persistentFrame, persistentResult);
+            check(persistentResult.ecartMax(reference) == 0.0,
+                    "persistent " + type + " snapshot run must match reference");
+        }
+    }
+
+    private static void storeFrame(List<double[]> frame, double[] x, double[] y, double[] vx, double[] vy) {
+        frame.add(x);
+        frame.add(y);
+        frame.add(vx);
+        frame.add(vy);
+    }
+
+    private static void checkSnapshotMatches(List<double[]> frame, SimulationResult result) {
+        check(frame.size() == 4, "snapshot frame must contain x, y, vx and vy");
+        double[] x = frame.get(0);
+        double[] y = frame.get(1);
+        double[] vx = frame.get(2);
+        double[] vy = frame.get(3);
+        check(x.length == result.particles().size(), "snapshot must contain every particle");
+        for (int index = 0; index < x.length; index++) {
+            Particle particle = result.particles().get(index);
+            check(x[index] == particle.x(), "snapshot x must match the final result");
+            check(y[index] == particle.y(), "snapshot y must match the final result");
+            check(vx[index] == particle.vx(), "snapshot vx must match the final result");
+            check(vy[index] == particle.vy(), "snapshot vy must match the final result");
         }
     }
 

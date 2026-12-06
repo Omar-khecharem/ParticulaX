@@ -4,8 +4,10 @@ import particulax.dto.JobProgress;
 import particulax.dto.ParticleDto;
 import particulax.dto.SimulationConfigDto;
 import particulax.dto.SimulationResultsResponse;
+import particulax.dto.SimulationSnapshotResponse;
 import particulax.dto.SimulationStatistics;
 import particulax.dto.SimulationStatusResponse;
+import particulax.dto.SnapshotParticleDto;
 import particulax.simulation.Particle;
 import particulax.simulation.SimulationConfig;
 import particulax.simulation.SimulationMode;
@@ -14,6 +16,7 @@ import particulax.simulation.SimulationResult;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
 final class SimulationJob {
@@ -29,6 +32,7 @@ final class SimulationJob {
     private volatile Instant startedAt;
     private volatile Instant finishedAt;
     private volatile SimulationResult result;
+    private volatile SnapshotFrame latestSnapshot;
     private volatile String error;
 
     SimulationJob(String id, SimulationMode mode, int threads, SimulationConfig config) {
@@ -66,6 +70,10 @@ final class SimulationJob {
 
     void setCompletedSteps(int completedSteps) {
         this.completedSteps.set(completedSteps);
+    }
+
+    void setSnapshot(int step, double[] x, double[] y, double[] vx, double[] vy) {
+        this.latestSnapshot = new SnapshotFrame(step, x, y, vx, vy);
     }
 
     void complete(SimulationResult result) {
@@ -133,7 +141,61 @@ final class SimulationJob {
         );
     }
 
+    Optional<SimulationSnapshotResponse> snapshotResponse() {
+        SnapshotFrame frame = latestSnapshot;
+        SimulationResult current = result;
+        if (frame == null && current == null) {
+            return Optional.empty();
+        }
+
+        List<SnapshotParticleDto> particles = new ArrayList<>(config.particleCount());
+        int step;
+        if (frame != null) {
+            step = frame.step();
+            for (int index = 0; index < config.particleCount(); index++) {
+                particles.add(new SnapshotParticleDto(
+                        index,
+                        frame.x()[index],
+                        frame.y()[index],
+                        frame.vx()[index],
+                        frame.vy()[index]
+                ));
+            }
+        } else {
+            step = config.steps();
+            for (Particle particle : current.particles()) {
+                particles.add(new SnapshotParticleDto(
+                        particle.index(),
+                        particle.x(),
+                        particle.y(),
+                        particle.vx(),
+                        particle.vy()
+                ));
+            }
+        }
+
+        return Optional.of(new SimulationSnapshotResponse(
+                id,
+                status.apiName(),
+                mode.apiName(),
+                threads,
+                step,
+                config.steps(),
+                config.particleCount(),
+                particles
+        ));
+    }
+
     private static String timestamp(Instant instant) {
         return instant == null ? null : instant.toString();
+    }
+
+    private record SnapshotFrame(
+            int step,
+            double[] x,
+            double[] y,
+            double[] vx,
+            double[] vy
+    ) {
     }
 }

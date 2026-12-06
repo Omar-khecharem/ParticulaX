@@ -6,6 +6,7 @@ import particulax.dto.BenchmarkStatusResponse;
 import particulax.dto.HealthResponse;
 import particulax.dto.SimulationRequest;
 import particulax.dto.SimulationResultsResponse;
+import particulax.dto.SimulationSnapshotResponse;
 import particulax.dto.SimulationStatusResponse;
 import particulax.dto.ValidationResponse;
 import particulax.json.JsonObject;
@@ -30,6 +31,7 @@ public final class ApiRoutes {
         router.get("/api/health", ApiRoutes::health);
         router.post("/api/simulation/start", context -> startSimulation(context, services));
         router.get("/api/simulation/{id}", context -> simulationStatus(context, services));
+        router.get("/api/simulation/{id}/snapshot", context -> simulationSnapshot(context, services));
         router.get("/api/simulation/{id}/results", context -> simulationResults(context, services));
         router.post("/api/benchmark/run", context -> startBenchmark(context, services));
         router.get("/api/benchmark/{id}", context -> benchmarkStatus(context, services));
@@ -64,6 +66,43 @@ public final class ApiRoutes {
         SimulationStatusResponse response = services.simulationService().status(id)
                 .orElseThrow(() -> ApiException.notFound("Simulation not found"));
         context.sendJson(200, response.toJson());
+    }
+
+    private static void simulationSnapshot(RequestContext context, ParticulaXServices services) throws Exception {
+        String id = context.pathParam("id");
+        SimulationService simulationService = services.simulationService();
+        JobStatus state = simulationService.state(id)
+                .orElseThrow(() -> ApiException.notFound("Simulation not found"));
+
+        if (state == JobStatus.COMPLETED) {
+            SimulationSnapshotResponse snapshot = simulationService.snapshot(id)
+                    .orElseThrow(() -> ApiException.internalError(
+                            "snapshot_unavailable",
+                            "Simulation snapshot is missing"
+                    ));
+            context.sendJson(200, snapshot.toJson());
+            return;
+        }
+
+        if (state == JobStatus.QUEUED || state == JobStatus.RUNNING) {
+            Optional<SimulationSnapshotResponse> snapshot = simulationService.snapshot(id);
+            if (snapshot.isPresent()) {
+                context.sendJson(200, snapshot.get().toJson());
+                return;
+            }
+            SimulationStatusResponse status = simulationService.status(id)
+                    .orElseThrow(() -> ApiException.notFound("Simulation not found"));
+            context.setHeader("Retry-After", "1");
+            context.sendJson(202, status.toJson());
+            return;
+        }
+
+        SimulationStatusResponse status = simulationService.status(id)
+                .orElseThrow(() -> ApiException.notFound("Simulation not found"));
+        throw ApiException.conflict(
+                "Simulation " + state.apiName()
+                        + (status.error() == null ? "" : ": " + status.error())
+        );
     }
 
     private static void simulationResults(RequestContext context, ParticulaXServices services) throws Exception {
